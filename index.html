@@ -46,7 +46,7 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 .code strong{font:700 30px/1 "Barlow Condensed",sans-serif;letter-spacing:.06em}
 .pics{display:grid;gap:8px}.pics button{padding:0;border:0;background:none;height:auto;min-height:60px}.pics img{width:100%;display:block;border-radius:8px}
 .acts{display:flex;flex-wrap:wrap;gap:8px}.done{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}
-#form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}
+#form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}#form textarea.rad{min-height:44px;height:44px;resize:none;overflow:hidden;white-space:nowrap}
 </style>
 <aside id="side">
  <div id="top"><header><h1>Leonida-kartan</h1><button id="install" hidden>Installera</button><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
@@ -54,11 +54,11 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
   <div id="cats" role="group" aria-label="Visa kategorier"></div>
   <div class="row"><span id="count">Hämtar nålar</span><label><input id="hide" type="checkbox">Dölj besökta</label></div></div>
  <div id="body"><p id="msg">Hämtar dina nålar…</p><ul id="list"></ul><section id="card" hidden></section>
-  <form id="form" hidden><h2 id="ft">Ny nål</h2>
-   <label>Namn<input id="f-title" required maxlength="120" autocomplete="off"></label>
+  <form id="form" hidden autocomplete="off" data-form-type="other"><h2 id="ft">Ny nål</h2>
+   <label>Rubrik<textarea class="rad" id="f-rubrik" rows="1" required maxlength="120" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
    <label>Kategori<select id="f-cat"></select></label>
-   <label>Info<textarea id="f-info" maxlength="4000"></textarea></label>
-   <label>Kod (om det finns någon)<input id="f-code" maxlength="40" autocomplete="off"></label>
+   <label>Info<textarea id="f-info" maxlength="4000" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
+   <label>Kod (om det finns någon)<textarea class="rad" id="f-kod" rows="1" maxlength="40" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
    <label id="f-picwrap">Bild<input id="f-pic" type="file" accept="image/*"></label>
    <div class="acts"><button class="main" id="f-save">Spara nål</button><button type="button" id="f-cancel">Avbryt</button></div></form></div>
 </aside>
@@ -179,19 +179,21 @@ function setMode(m,text){mode=m;$('hint').hidden=!m;$('hinttext').textContent=te
 function startAdd(){if(!db)return toast('Nålarna är inte laddade än. Vänta lite.');show();$('side').classList.remove('open');setToggle();setMode('add','Klicka på platsen där nålen ska stå')}
 let ghost=null;
 function newAt(l){const x=Math.round(l.lng),y=Math.round(-l.lat);if(x<0||y<0||x>W||y>H)return;setMode(null);edit({x,y})}
-function edit(p,vals){draft={id:p.id||null,x:p.x,y:p.y};const v=vals||p;$('ft').textContent=p.id?'Ändra nål':'Ny nål';$('f-title').value=v.title||'';$('f-cat').value=v.cat||'loot';$('f-info').value=v.info||'';$('f-code').value=v.code||'';$('f-pic').value='';$('f-picwrap').hidden=!assets;
+function edit(p,vals){draft={id:p.id||null,x:p.x,y:p.y};const v=vals||p;$('ft').textContent=p.id?'Ändra nål':'Ny nål';$('f-rubrik').value=v.title||'';$('f-cat').value=v.cat||'loot';$('f-info').value=v.info||'';$('f-kod').value=v.code||'';$('f-pic').value='';$('f-picwrap').hidden=!assets;
  ghost?.remove();if(!p.id)ghost=L.marker(ll(p.x,p.y),{icon:icon({cat:'plats'}),interactive:false}).addTo(map);
- show('form');if(!p.id)fly(p);if(innerWidth>760)$('f-title').focus()}
+ show('form');if(!p.id)fly(p);if(innerWidth>760)$('f-rubrik').focus()}
 function endForm(){const id=draft?.id;draft=null;ghost?.remove();ghost=null;if(id&&pins.has(id)){cardKey='';open(id)}else show()}
 async function shrink(f){const b=await createImageBitmap(f),s=Math.min(1,1600/Math.max(b.width,b.height)),c=el('canvas',{width:Math.round(b.width*s),height:Math.round(b.height*s)});c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
-$('form').onsubmit=async e=>{e.preventDefault();if(!db||!draft)return;const d=draft,t=$('f-title').value.trim();if(!t)return;$('f-save').disabled=true;$('f-save').textContent='Sparar…';
- try{const o={title:t,cat:$('f-cat').value,info:$('f-info').value.trim(),code:$('f-code').value.trim()},f=$('f-pic').files[0];
+$('form').onsubmit=async e=>{e.preventDefault();if(!db||!draft)return;const d=draft,t=$('f-rubrik').value.trim();if(!t)return;$('f-save').disabled=true;$('f-save').textContent='Sparar…';
+ try{const o={title:t,cat:$('f-cat').value,info:$('f-info').value.trim(),code:$('f-kod').value.trim()},f=$('f-pic').files[0];
   if(f&&assets){const a=await assets.upload(await shrink(f));o.images=[...(d.id?pins.get(d.id)?.images||[]:[]),a.id]}
   if(d.id)await ref(d.id).update(o);
   else{const n=new Date,z=v=>String(v).padStart(2,'0'),id='egen-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),doc={images:[],...o,x:d.x,y:d.y,done:false,date:`${n.getFullYear()}-${z(n.getMonth()+1)}-${z(n.getDate())}`};await ref(id).set(doc);pins.set(id,{...doc,id});d.id=id}
   endForm();toast('Nålen är sparad')}catch(x){fail(x)}
  $('f-save').disabled=false;$('f-save').textContent='Spara nål'};
 $('f-cancel').onclick=endForm;
+// Enradiga fält är textarea så att lösenordshanterare inte tar dem för kontaktuppgifter. Enter sparar.
+for(const i of ['f-rubrik','f-kod']){$(i).onkeydown=e=>{if(e.key=='Enter'&&!e.isComposing){e.preventDefault();$('form').requestSubmit($('f-save'))}};$(i).addEventListener('input',()=>{if(/[\r\n]/.test($(i).value))$(i).value=$(i).value.replace(/[\r\n]+/g,' ')})}
 function move(p){if(!db)return;setMode('move','Dra nålen till rätt plats och släpp');$('side').classList.remove('open');setToggle();const m=marks.get(p.id);m.dragging.enable();m.once('dragend',async()=>{const l=m.getLatLng();stopMove();if(await save(p.id,{x:Math.round(Math.min(W,Math.max(0,l.lng))),y:Math.round(Math.min(H,Math.max(0,-l.lat)))}))toast('Nålen är flyttad','Ångra',()=>save(p.id,{x:p.x,y:p.y}));$('side').classList.add('open');setToggle()})}
 function stopMove(){marks.get(sel)?.dragging?.disable();marks.get(sel)?.off('dragend');setMode(null)}
 async function remove(p){if(!db)return;const {id,...doc}=p;try{await ref(id).delete()}catch(e){return fail(e)}show();
@@ -209,7 +211,7 @@ addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('big').open)mode?$('hintx'
 new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
 
 const hot=window.claude?.hot;
-hot?.snapshot?.(()=>({c:map.getCenter(),z:map.getZoom(),sel,draft:draft&&{...draft,vals:{title:$('f-title').value,cat:$('f-cat').value,info:$('f-info').value,code:$('f-code').value}}}));
+hot?.snapshot?.(()=>({c:map.getCenter(),z:map.getZoom(),sel,draft:draft&&{...draft,vals:{title:$('f-rubrik').value,cat:$('f-cat').value,info:$('f-info').value,code:$('f-kod').value}}}));
 let back=null;const start=d=>{if(!d?.c)return;map.setView(d.c,d.z,{animate:false});back=d;restore()};
 function restore(){if(!back||!loaded)return;const d=back;back=null;if(d.draft)edit({...d.draft},d.draft.vals);else if(pins.has(d.sel))open(d.sel)}
 hot?.ready?hot.ready(start):start(hot?.data);
