@@ -125,7 +125,7 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 const $=i=>document.getElementById(i),W=5775,H=7900;
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const a in p)a in e&&a!='style'?e[a]=p[a]:e.setAttribute(a,p[a]);e.append(...k.filter(x=>x!=null));return e};
 // Kategorier: namn, färg och symbol (ritad i en 24x24-ruta)
-const CATS={loot:['Loot','#d9860a','M7 9h10l1.5 9h-13zM9.500 9l-1.500-3h8l-1.500 3'],vapen:['Vapen','#c2264f','M4 8h16v4h-8l-1 2h-2l-1 4H5l1.500-6H4z'],fordon:['Fordon','#5a3fc0','M4 12l2-5h12l2 5v5h-2.500v-2h-11v2H4z'],hemligt:['Hemligt','#231a4b','M12 5a5 5 0 0 1 2 9.500V16h-4v-1.500A5 5 0 0 1 12 5zM10 17.500h4v2h-4z'],plats:['Plats','#0b7a55','M12 5l2 5h5l-4 3.200 1.500 5L12 15.200 7.500 18.200l1.500-5L5 10h5z']};
+const CATS={loot:['Loot','#d9860a','M7 9h10l1.5 9h-13zM9.500 9l-1.500-3h8l-1.500 3'],vapen:['Vapen','#c2264f','M4 8h16v4h-8l-1 2h-2l-1 4H5l1.500-6H4z'],fordon:['Fordon','#5a3fc0','M4 12l2-5h12l2 5v5h-2.500v-2h-11v2H4z'],hemligt:['Hemligt','#231a4b','M12 5a5 5 0 0 1 2 9.500V16h-4v-1.500A5 5 0 0 1 12 5zM10 17.500h4v2h-4z'],npc:['NPCer','#1668c7','M12 4.500a3.600 3.600 0 1 1 0 7.200a3.600 3.600 0 0 1 0-7.200zM5 19c0-4 3-6 7-6s7 2 7 6z'],plats:['Plats','#0b7a55','M12 5l2 5h5l-4 3.200 1.500 5L12 15.200 7.500 18.200l1.500-5L5 10h5z']};
 const cat=p=>CATS[p.cat]?p.cat:'plats';
 let db=null,assets=null,pins=new Map,marks=new Map,sel=null,mode=null,draft=null,loaded=false,off=new Set;
 try{off=new Set(JSON.parse(localStorage.getItem('leonida-off')||'[]'));$('hide').checked=localStorage.getItem('leonida-hide')=='1'}catch{}
