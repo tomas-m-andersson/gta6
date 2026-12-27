@@ -1,9 +1,12 @@
 <!DOCTYPE html>
 <html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Leonida-kartan</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0785a3">
+<link rel="icon" type="image/svg+xml" href="icons/ikon.svg"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Leonida">
 <meta name="claude:search" content="En zoombar karta över Leonida i GTA 6 med egna nålar. Man drar och zoomar, klickar på en nål för tips, koder och skärmbild, lägger till egna nålar, söker, filtrerar på kategori och bockar av platser man besökt. Interaktiv spelkarta, samlarkarta.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="lib/leaflet.css">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffdf1,#1d1738);--ink:light-dark(#231a4b,#f7f3dc);--soft:light-dark(#5d5679,#b9b2d3);--line:light-dark(#e2dcc4,#3b3262);--field:light-dark(#fff,#2a2250);--sea:#00a9cc;--act:light-dark(#c2264f,#ff8ca0);--onact:light-dark(#fff,#231a4b)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -46,7 +49,7 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 #form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}
 </style>
 <aside id="side">
- <div id="top"><header><h1>Leonida-kartan</h1><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
+ <div id="top"><header><h1>Leonida-kartan</h1><button id="install" hidden>Installera</button><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
   <input id="q" type="search" placeholder="Sök bland nålarna" aria-label="Sök bland nålarna">
   <div id="cats" role="group" aria-label="Visa kategorier"></div>
   <div class="row"><span id="count">Hämtar nålar</span><label><input id="hide" type="checkbox">Dölj besökta</label></div></div>
@@ -78,7 +81,7 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 </style>
 <main id="wrap"><div id="map" aria-label="Karta över Leonida"></div><div id="hint" hidden><span id="hinttext"></span><button id="hintx">Avbryt</button></div><button id="add" class="main">Lägg till nål</button></main>
 <div id="toast" role="status" hidden></div><dialog id="big"><button id="bigx">Stäng</button><img alt="Skärmbild i full storlek"></dialog>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="lib/leaflet.js"></script>
 <script>
 // Nålarna i pins.json läses in första gången. Egna ändringar sparas i webbläsaren (IndexedDB).
 // Nya nålar som läggs till i pins.json senare dyker upp automatiskt, utan att röra egna ändringar.
@@ -215,4 +218,14 @@ hot?.ready?hot.ready(start):start(hot?.data);
  if(!db){clearTimeout(timer);return bad('Nålarna går inte att hämta i den här webbläsaren.')}
  db.collection('pins').onSnapshot(s=>{clearTimeout(timer);if(!s.docs.length&&s.metadata?.fromCache)return;loaded=true;pins=new Map(s.docs.map(d=>[d.id,{...d.data(),id:d.id}]).filter(([,p])=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&typeof p.title=='string'));draw();restore()},e=>{clearTimeout(timer);console.error(e);bad('Nålarna gick inte att hämta. Ladda om sidan.')});
 })();
-}</script></body></html>
+}</script><script>
+// Installera som app: knappen visas bara när webbläsaren erbjuder installation.
+(() => {
+  const knapp = document.getElementById('install'); let fraga = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); fraga = e; knapp.hidden = false; });
+  addEventListener('appinstalled', () => { knapp.hidden = true; });
+  knapp.onclick = async () => { if (!fraga) return; const f = fraga; fraga = null; knapp.hidden = true; await f.prompt(); };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
+  navigator.storage?.persist?.().catch(() => {});
+})();
+</script></body></html>
