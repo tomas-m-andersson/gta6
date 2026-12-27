@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leonida-kartan</title>
+<meta name="claude:search" content="En zoombar karta över Leonida i GTA 6 med egna nålar. Man drar och zoomar, klickar på en nål för tips, koder och skärmbild, lägger till egna nålar, söker, filtrerar på kategori och bockar av platser man besökt. Interaktiv spelkarta, samlarkarta.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fffdf1,#1d1738);--ink:light-dark(#231a4b,#f7f3dc);--soft:light-dark(#5d5679,#b9b2d3);--line:light-dark(#e2dcc4,#3b3262);--field:light-dark(#fff,#2a2250);--sea:#00a9cc;--act:light-dark(#c2264f,#ff8ca0);--onact:light-dark(#fff,#231a4b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;display:grid;grid-template-columns:360px minmax(0,1fr)}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);background:var(--field);border-radius:8px;padding:0 14px;cursor:pointer;font-weight:600}
+button.main{background:var(--act);color:var(--onact);border-color:transparent}
+input,textarea,select{width:100%;min-height:44px;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#side{grid-column:1;display:flex;flex-direction:column;height:100%;background:var(--bg);z-index:2;overflow:hidden}
+#top{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:grid;gap:10px}
+#top header{display:flex;align-items:center;gap:8px}#top h1{font-size:32px;flex:1}
+#toggle{display:none}
+#cats{display:flex;flex-wrap:wrap;gap:6px}
+#cats button{min-height:36px;padding:0 10px;border-radius:18px;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+#cats button[aria-pressed=false]{opacity:.45;text-decoration:line-through}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--c);box-shadow:0 0 0 1.5px #fff8}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:var(--soft)}
+.row label{display:flex;gap:7px;align-items:center;min-height:32px;cursor:pointer}.row input,.done input{width:18px;height:18px;min-height:0;flex:none;accent-color:var(--act)}
+#body{flex:1;overflow-y:auto;overscroll-behavior:contain}
+#list{list-style:none;margin:0;padding:0}
+#list button{width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;display:flex;align-items:center;gap:11px;padding:10px 16px;font-weight:500}
+#list button:hover{background:var(--field)}#list small{display:block;color:var(--soft);font-size:14px;font-weight:400}
+#list .is-done b{text-decoration:line-through;opacity:.6}#list b{font-weight:600}
+#msg{padding:18px 16px;color:var(--soft)}
+#card,#form{padding:14px 16px 24px;display:grid;gap:13px}
+#card h2,#form h2{font-size:29px;overflow-wrap:anywhere}
+#card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.meta{display:flex;align-items:center;gap:7px;color:var(--soft);font-size:14px}
+.code{display:flex;justify-content:space-between;align-items:center;background:#fff2a8;color:#231a4b;border-radius:8px;padding:9px 14px;font-size:15px}
+.code strong{font:700 30px/1 "Barlow Condensed",sans-serif;letter-spacing:.06em}
+.pics{display:grid;gap:8px}.pics button{padding:0;border:0;background:none;height:auto;min-height:60px}.pics img{width:100%;display:block;border-radius:8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}.done{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}
+#form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}
+</style>
+<aside id="side">
+ <div id="top"><header><h1>Leonida-kartan</h1><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
+  <input id="q" type="search" placeholder="Sök bland nålarna" aria-label="Sök bland nålarna">
+  <div id="cats" role="group" aria-label="Visa kategorier"></div>
+  <div class="row"><span id="count">Hämtar nålar</span><label><input id="hide" type="checkbox">Dölj besökta</label></div></div>
+ <div id="body"><p id="msg">Hämtar dina nålar…</p><ul id="list"></ul><section id="card" hidden></section>
+  <form id="form" hidden><h2 id="ft">Ny nål</h2>
+   <label>Namn<input id="f-title" required maxlength="120" autocomplete="off"></label>
+   <label>Kategori<select id="f-cat"></select></label>
+   <label>Info<textarea id="f-info" maxlength="4000"></textarea></label>
+   <label>Kod (om det finns någon)<input id="f-code" maxlength="40" autocomplete="off"></label>
+   <label id="f-picwrap">Bild<input id="f-pic" type="file" accept="image/*"></label>
+   <div class="acts"><button class="main" id="f-save">Spara nål</button><button type="button" id="f-cancel">Avbryt</button></div></form></div>
+</aside>
+<style>
+#wrap{grid-column:2;position:relative;height:100%}#map{position:absolute;inset:0;background:#0785a3;font:inherit}
+#map.placing{cursor:crosshair}
+.pin{background:none;border:0}.pin svg{display:block;filter:drop-shadow(0 2px 2px #0007);transform-origin:50% 100%;transition:transform .15s}
+.pin.sel{z-index:9999!important}.pin.sel svg{transform:scale(1.45)}.pin.is-done svg{opacity:.55}
+.leaflet-tooltip{font:600 14px Barlow,sans-serif;color:#231a4b}
+.leaflet-touch .leaflet-bar a{width:44px;height:44px;line-height:44px}
+#add{position:absolute;right:14px;bottom:18px;z-index:800;min-height:50px;font-size:17px;padding:0 20px;box-shadow:0 3px 10px #0006}
+#hint{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:900;background:#231a4b;color:#fff;border-radius:10px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100% - 28px)}
+#hint button{color:#231a4b;background:#fff}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:2000;background:#231a4b;color:#fff;border-radius:10px;padding:8px 16px;display:flex;gap:12px;align-items:center;max-width:92vw;min-height:48px}#toast button{color:#231a4b;background:#fff2a8;border:0}
+#big{position:fixed;inset:0;z-index:3000;background:#100b26f2;overflow:auto;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none}#big img{display:block;margin:60px auto 20px;max-width:min(100%,900px)}#big button{position:fixed;top:10px;right:14px;color:#231a4b;background:#fff}
+@media(max-width:760px){body{display:block}#wrap{position:absolute;inset:0}
+#side{position:absolute;left:0;right:0;bottom:0;height:auto;max-height:72%;border-radius:16px 16px 0 0;box-shadow:0 -4px 18px #0005;z-index:1000}
+#toggle{display:block}#top{padding:10px 14px}#top h1{font-size:26px}#side:not(.open) #body,#side:not(.open) #cats,#side:not(.open) .row,#side:not(.open) #q{display:none}#side:not(.open) #top{border:0}
+#side.detail #top{display:none}#add{bottom:84px}}
+</style>
+<main id="wrap"><div id="map" aria-label="Karta över Leonida"></div><div id="hint" hidden><span id="hinttext"></span><button id="hintx">Avbryt</button></div><button id="add" class="main">Lägg till nål</button></main>
+<div id="toast" role="status" hidden></div><dialog id="big"><button id="bigx">Stäng</button><img alt="Skärmbild i full storlek"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// Nålarna i pins.json läses in första gången. Egna ändringar sparas i webbläsaren (IndexedDB).
+// Nya nålar som läggs till i pins.json senare dyker upp automatiskt, utan att röra egna ändringar.
+(() => {
+  let data = null, lyssna = null;
+  const klar = q => new Promise((ok, nej) => { q.onsuccess = () => ok(q.result); q.onerror = () => nej(q.error); });
+  const oppna = new Promise((ok, nej) => {
+    const q = indexedDB.open('leonida-kartan-webb', 1);
+    q.onupgradeneeded = () => { q.result.createObjectStore('pins'); q.result.createObjectStore('kanda'); };
+    q.onsuccess = () => ok(q.result); q.onerror = () => nej(q.error);
+  });
+  const las = async () => {
+    const d = await oppna;
+    let start = {};
+    try { const svar = await fetch('pins.json', { cache: 'no-cache' }); if (svar.ok) start = await svar.json(); } catch (e) { console.error(e); }
+    const t = d.transaction(['pins', 'kanda'], 'readwrite'), p = t.objectStore('pins'), k = t.objectStore('kanda');
+    const kanda = new Set(await klar(k.getAllKeys()));
+    for (const id in start) if (!kanda.has(id)) { p.put(start[id], id); k.put(1, id); }
+    const [ids, varden] = await Promise.all([klar(p.getAllKeys()), klar(p.getAll())]);
+    if (!ids.length && !Object.keys(start).length && !kanda.size) throw new Error('pins.json kunde inte hämtas');
+    return new Map(ids.map((id, i) => [id, varden[i]]));
+  };
+  const visa = () => lyssna({ metadata: { fromCache: false }, docs: [...data].map(([id, x]) => ({ id, data: () => x })) });
+  const spara = async (id, x) => {
+    const d = await oppna, o = d.transaction('pins', 'readwrite').objectStore('pins');
+    await klar(x ? o.put(x, id) : o.delete(id));
+    x ? data.set(id, x) : data.delete(id); visa();
+  };
+  const db = {
+    doc: p => { const id = p.slice(5); return { set: x => spara(id, x), update: x => spara(id, { ...data.get(id), ...x }), delete: () => spara(id, null) }; },
+    collection: () => ({ onSnapshot: (f, fel) => { lyssna = f; las().then(m => { data = m; visa(); }).catch(fel); } })
+  };
+  const assets = {
+    upload: b => new Promise((ok, nej) => { const l = new FileReader(); l.onload = () => ok({ id: l.result }); l.onerror = () => nej(l.error); l.readAsDataURL(b); }),
+    delete: async () => {}
+  };
+  window.claude = { use: async n => ({ db, assets })[n] ?? null };
+})();
+</script>
+<script>{
+const $=i=>document.getElementById(i),W=5775,H=7900;
+const el=(t,p={},...k)=>{const e=document.createElement(t);for(const a in p)a in e&&a!='style'?e[a]=p[a]:e.setAttribute(a,p[a]);e.append(...k.filter(x=>x!=null));return e};
+// Kategorier: namn, färg och symbol (ritad i en 24x24-ruta)
+const CATS={loot:['Loot','#d9860a','M7 9h10l1.5 9h-13zM9.500 9l-1.500-3h8l-1.500 3'],vapen:['Vapen','#c2264f','M4 8h16v4h-8l-1 2h-2l-1 4H5l1.500-6H4z'],fordon:['Fordon','#5a3fc0','M4 12l2-5h12l2 5v5h-2.500v-2h-11v2H4z'],hemligt:['Hemligt','#231a4b','M12 5a5 5 0 0 1 2 9.500V16h-4v-1.500A5 5 0 0 1 12 5zM10 17.500h4v2h-4z'],plats:['Plats','#0b7a55','M12 5l2 5h5l-4 3.200 1.500 5L12 15.200 7.500 18.200l1.500-5L5 10h5z']};
+const cat=p=>CATS[p.cat]?p.cat:'plats';
+let db=null,assets=null,pins=new Map,marks=new Map,sel=null,mode=null,draft=null,loaded=false,off=new Set;
+try{off=new Set(JSON.parse(localStorage.getItem('leonida-off')||'[]'));$('hide').checked=localStorage.getItem('leonida-hide')=='1'}catch{}
+
+const map=L.map('map',{crs:L.CRS.Simple,minZoom:-4,maxZoom:2,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:110,attributionControl:false,zoomControl:false,maxBoundsViscosity:.8});
+const ll=(x,y)=>L.latLng(-y,x),B=L.latLngBounds(ll(0,H),ll(W,0));
+L.control.zoom({position:'topright',zoomInTitle:'Zooma in',zoomOutTitle:'Zooma ut'}).addTo(map);
+const Tiles=L.TileLayer.extend({getTileUrl:c=>`tiles/${-c.z}_${c.x}_${c.y}.webp`});
+new Tiles('',{tileSize:1024,minNativeZoom:-2,maxNativeZoom:0,minZoom:-4,maxZoom:2,bounds:B,noWrap:true,keepBuffer:1}).addTo(map);
+map.setMaxBounds(B.pad(.25));map.fitBounds(L.latLngBounds(ll(600,7200),ll(5200,600)));
+
+const icon=p=>{const [,c,d]=CATS[cat(p)];return L.divIcon({className:'pin'+(p.id==sel?' sel':'')+(p.done?' is-done':''),iconSize:[32,42],iconAnchor:[16,41],tooltipAnchor:[0,-38],html:`<svg width="32" height="42" viewBox="0 0 32 42"><path d="M16 41C12 32 2 26 2 15.500a14 14 0 0 1 28 0C30 26 20 32 16 41z" fill="${c}" stroke="#fff" stroke-width="2"/><path d="${d}" fill="#fff" transform="translate(4 3.500)"/></svg>`})};
+const visible=p=>{const q=$('q').value.trim().toLowerCase();return !off.has(cat(p))&&!($('hide').checked&&p.done)&&(!q||[p.title,p.info,p.area,p.code].join(' ').toLowerCase().includes(q))};
+function drawPins(){
+ for(const [id,m] of marks)if(!pins.has(id)||!visible(pins.get(id))&&id!=sel){m.remove();marks.delete(id)}
+ for(const p of pins.values()){if(!visible(p)&&p.id!=sel)continue;let m=marks.get(p.id);
+  if(!m){m=L.marker(ll(p.x,p.y),{icon:icon(p),keyboard:true,alt:p.title,riseOnHover:true}).addTo(map).on('click',()=>{if(!mode)open(p.id)});m.bindTooltip(()=>document.createTextNode(pins.get(p.id)?.title||'').textContent.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])),{direction:'top'});marks.set(p.id,m)}
+  else{m.setIcon(icon(p));if(mode!='move')m.setLatLng(ll(p.x,p.y))}}
+}
+function drawList(){
+ const all=[...pins.values()],v=all.filter(visible).sort((a,b)=>a.title.localeCompare(b.title,'sv'));
+ $('count').textContent=loaded?`${v.length} av ${all.length} nålar, ${all.filter(p=>p.done).length} besökta`:'Hämtar nålar';
+ $('list').replaceChildren(...v.map(p=>{const b=el('button',{type:'button',className:p.done?'is-done':''},el('span',{className:'dot',style:`--c:${CATS[cat(p)][1]}`}),el('span',{},el('b',{textContent:p.title}),el('small',{textContent:p.area||CATS[cat(p)][0]})));b.onclick=()=>open(p.id,true);return el('li',{},b)}));
+ if(loaded){$('msg').hidden=v.length>0;$('msg').textContent=all.length?'Inga nålar matchar. Ändra sökningen eller tänd fler kategorier.':'Inga nålar än. Tryck på Lägg till nål för att sätta ut den första.'}
+}
+const draw=()=>{drawPins();drawList();if(sel&&!draft)pins.has(sel)?drawCard():show()};
+function show(view='list'){ // list | card | form
+ if(view=='list')sel=null;
+ $('list').hidden=view!='list';if(view!='list')$('msg').hidden=true;$('card').hidden=view!='card';$('form').hidden=view!='form';
+ $('side').classList.toggle('detail',view!='list');if(view!='list')$('side').classList.add('open');setToggle();drawPins();if(view=='list')drawList()}
+const setToggle=()=>{const o=$('side').classList.contains('open');$('toggle').textContent=o?'Dölj lista':'Visa lista';$('toggle').setAttribute('aria-expanded',o)};
+function fly(p,zoom){const z=zoom?Math.max(map.getZoom(),.5):map.getZoom(),s=map.getSize(),dy=innerWidth<=760?s.y*.33:0;map.setView(map.unproject(map.project(ll(p.x,p.y),z).add([0,dy]),z),z,{animate:false})}
+function open(id,zoom){sel=id;drawCard();show('card');$('body').scrollTop=0;if(zoom||innerWidth<=760)fly(pins.get(id),zoom)}
+const src=i=>/^[\w-]+\.jpg$/.test(i)?'screens/'+i:i.startsWith('data:image/')?i:'';
+let cardKey='';
+function drawCard(){const p=pins.get(sel);if(!p)return;const k=JSON.stringify(p);if(k==cardKey&&$('card').childElementCount)return;cardKey=k;
+ const btn=(t,f,c='')=>{const b=el('button',{type:'button',textContent:t,className:c});b.onclick=f;return b};
+ const chk=el('input',{type:'checkbox',id:'c-done',checked:!!p.done});chk.onchange=()=>save(p.id,{done:chk.checked});
+ $('card').replaceChildren(...[el('div',{},btn('Till listan',()=>{show();if(innerWidth<=760){$('side').classList.remove('open');setToggle()}})),el('h2',{textContent:p.title}),
+ el('div',{className:'meta'},el('span',{className:'dot',style:`--c:${CATS[cat(p)][1]}`}),[CATS[cat(p)][0],p.area,p.date&&'sparad '+p.date].filter(Boolean).join(', ')),
+ p.code?el('div',{className:'code'},'Kod',el('strong',{textContent:p.code})):null,p.info?el('p',{textContent:p.info}):null,p.note?el('p',{className:'meta',textContent:p.note}):null,
+ el('label',{className:'done'},chk,'Besökt'),
+ el('div',{className:'pics'},...(p.images||[]).map(i=>{const b=btn('',()=>{$('big').querySelector('img').src=src(i);$('big').showModal()});b.setAttribute('aria-label','Visa skärmbilden stort');b.append(el('img',{src:src(i),alt:'Skärmbild: '+p.title}));return b})),
+ el('div',{className:'acts'},btn('Ändra',()=>edit(p)),btn('Flytta',()=>move(p)),btn('Ta bort',()=>remove(p)))].filter(Boolean))}
+
+let tt;function toast(t,act,fn,end){clearTimeout(tt);$('toast')._end?.();$('toast')._end=end;const b=act&&el('button',{type:'button',textContent:act});const close=()=>{$('toast').hidden=true;const e=$('toast')._end;$('toast')._end=null;return e};if(b)b.onclick=()=>{close();fn()};$('toast').replaceChildren(t,...(b?[b]:[]));$('toast').hidden=false;tt=setTimeout(()=>close()?.(),act?8000:4500)}
+const ref=id=>db.doc('pins/'+id),fail=e=>{console.error(e);toast('Det gick inte att spara. Försök igen.')};
+async function save(id,part){if(!db)return toast('Nålarna är inte laddade än. Vänta lite.'),false;try{await ref(id).update(part);return true}catch(e){fail(e);cardKey='';draw();return false}}
+
+function setMode(m,text){mode=m;$('hint').hidden=!m;$('hinttext').textContent=text||'';$('map').classList.toggle('placing',m=='add');$('add').hidden=!!m}
+function startAdd(){if(!db)return toast('Nålarna är inte laddade än. Vänta lite.');show();$('side').classList.remove('open');setToggle();setMode('add','Klicka på platsen där nålen ska stå')}
+let ghost=null;
+function newAt(l){const x=Math.round(l.lng),y=Math.round(-l.lat);if(x<0||y<0||x>W||y>H)return;setMode(null);edit({x,y})}
+function edit(p,vals){draft={id:p.id||null,x:p.x,y:p.y};const v=vals||p;$('ft').textContent=p.id?'Ändra nål':'Ny nål';$('f-title').value=v.title||'';$('f-cat').value=v.cat||'loot';$('f-info').value=v.info||'';$('f-code').value=v.code||'';$('f-pic').value='';$('f-picwrap').hidden=!assets;
+ ghost?.remove();if(!p.id)ghost=L.marker(ll(p.x,p.y),{icon:icon({cat:'plats'}),interactive:false}).addTo(map);
+ show('form');if(!p.id)fly(p);if(innerWidth>760)$('f-title').focus()}
+function endForm(){const id=draft?.id;draft=null;ghost?.remove();ghost=null;if(id&&pins.has(id)){cardKey='';open(id)}else show()}
+async function shrink(f){const b=await createImageBitmap(f),s=Math.min(1,1600/Math.max(b.width,b.height)),c=el('canvas',{width:Math.round(b.width*s),height:Math.round(b.height*s)});c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
+$('form').onsubmit=async e=>{e.preventDefault();if(!db||!draft)return;const d=draft,t=$('f-title').value.trim();if(!t)return;$('f-save').disabled=true;$('f-save').textContent='Sparar…';
+ try{const o={title:t,cat:$('f-cat').value,info:$('f-info').value.trim(),code:$('f-code').value.trim()},f=$('f-pic').files[0];
+  if(f&&assets){const a=await assets.upload(await shrink(f));o.images=[...(d.id?pins.get(d.id)?.images||[]:[]),a.id]}
+  if(d.id)await ref(d.id).update(o);
+  else{const n=new Date,z=v=>String(v).padStart(2,'0'),id='egen-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),doc={images:[],...o,x:d.x,y:d.y,done:false,date:`${n.getFullYear()}-${z(n.getMonth()+1)}-${z(n.getDate())}`};await ref(id).set(doc);pins.set(id,{...doc,id});d.id=id}
+  endForm();toast('Nålen är sparad')}catch(x){fail(x)}
+ $('f-save').disabled=false;$('f-save').textContent='Spara nål'};
+$('f-cancel').onclick=endForm;
+function move(p){if(!db)return;setMode('move','Dra nålen till rätt plats och släpp');$('side').classList.remove('open');setToggle();const m=marks.get(p.id);m.dragging.enable();m.once('dragend',async()=>{const l=m.getLatLng();stopMove();if(await save(p.id,{x:Math.round(Math.min(W,Math.max(0,l.lng))),y:Math.round(Math.min(H,Math.max(0,-l.lat)))}))toast('Nålen är flyttad','Ångra',()=>save(p.id,{x:p.x,y:p.y}));$('side').classList.add('open');setToggle()})}
+function stopMove(){marks.get(sel)?.dragging?.disable();marks.get(sel)?.off('dragend');setMode(null)}
+async function remove(p){if(!db)return;const {id,...doc}=p;try{await ref(id).delete()}catch(e){return fail(e)}show();
+ toast(`Tog bort ${p.title}`,'Ångra',()=>ref(id).set(doc).catch(fail),()=>(p.images||[]).filter(i=>!i.endsWith('.jpg')).forEach(i=>assets?.delete(i).catch(()=>{})))}
+
+$('f-cat').append(...Object.entries(CATS).map(([k,v])=>el('option',{value:k,textContent:v[0]})));
+$('cats').append(...Object.entries(CATS).map(([k,v])=>{const b=el('button',{type:'button','aria-pressed':String(!off.has(k))},el('span',{className:'dot',style:`--c:${v[1]}`}),v[0]);b.onclick=()=>{off.has(k)?off.delete(k):off.add(k);b.setAttribute('aria-pressed',!off.has(k));keep();drawPins();drawList()};return b}));
+const keep=()=>{try{localStorage.setItem('leonida-off',JSON.stringify([...off]));localStorage.setItem('leonida-hide',$('hide').checked?'1':'0')}catch{}};
+$('q').oninput=()=>{drawPins();drawList()};$('hide').onchange=()=>{keep();drawPins();drawList()};
+$('toggle').onclick=()=>{$('side').classList.toggle('open');setToggle()};
+$('add').onclick=startAdd;$('hintx').onclick=()=>{if(mode=='move'){stopMove();drawPins()}else setMode(null)};
+$('bigx').onclick=()=>$('big').close();$('big').onclick=e=>{if(e.target==$('big'))$('big').close()};
+map.on('click',e=>{if(mode=='add')newAt(e.latlng)});map.on('contextmenu',e=>{if(!mode&&!draft&&db)newAt(e.latlng)});
+addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('big').open)mode?$('hintx').click():draft?endForm():sel&&show()});
+new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
+
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({c:map.getCenter(),z:map.getZoom(),sel,draft:draft&&{...draft,vals:{title:$('f-title').value,cat:$('f-cat').value,info:$('f-info').value,code:$('f-code').value}}}));
+let back=null;const start=d=>{if(!d?.c)return;map.setView(d.c,d.z,{animate:false});back=d;restore()};
+function restore(){if(!back||!loaded)return;const d=back;back=null;if(d.draft)edit({...d.draft},d.draft.vals);else if(pins.has(d.sel))open(d.sel)}
+hot?.ready?hot.ready(start):start(hot?.data);
+(async()=>{const bad=t=>{if(!loaded){$('msg').hidden=false;$('msg').textContent=t}},timer=setTimeout(()=>bad('Nålarna dröjer. Ladda om sidan.'),10000);
+ try{db=await window.claude?.use?.('db')??null;assets=await window.claude?.use?.('assets').catch(()=>null)??null}catch(e){console.error(e)}
+ if(!db){clearTimeout(timer);return bad('Nålarna går inte att hämta i den här webbläsaren.')}
+ db.collection('pins').onSnapshot(s=>{clearTimeout(timer);if(!s.docs.length&&s.metadata?.fromCache)return;loaded=true;pins=new Map(s.docs.map(d=>[d.id,{...d.data(),id:d.id}]).filter(([,p])=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&typeof p.title=='string'));draw();restore()},e=>{clearTimeout(timer);console.error(e);bad('Nålarna gick inte att hämta. Ladda om sidan.')});
+})();
+}</script></body></html>
