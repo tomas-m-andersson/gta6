@@ -46,7 +46,11 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 .code strong{font:700 30px/1 "Barlow Condensed",sans-serif;letter-spacing:.06em}
 .pics{display:grid;gap:8px}.pics button{padding:0;border:0;background:none;height:auto;min-height:60px}.pics img{width:100%;display:block;border-radius:8px}
 .acts{display:flex;flex-wrap:wrap;gap:8px}.done{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600;cursor:pointer}
-#form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}#form textarea.rad{min-height:44px;height:44px;resize:none;overflow:hidden;white-space:nowrap}
+#form label{display:grid;gap:4px;font-weight:600;font-size:15px}#form textarea{min-height:110px;resize:vertical;font-weight:400}#form input,#form select{font-weight:400}#f-picwrap{display:grid;gap:6px;font-size:15px}#form #drop{display:grid;place-items:center;text-align:center;min-height:84px;padding:12px;border:2px dashed var(--soft);border-radius:8px;background:var(--field);font-weight:500;cursor:pointer}
+#drop input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}#drop:focus-within{outline:3px solid var(--sea);outline-offset:2px}.pek{display:none}@media(hover:none){.mus{display:none}.pek{display:block}}
+#side.dra #form #drop{border-color:var(--sea);border-style:solid;box-shadow:inset 0 0 0 3px var(--sea)}
+#f-thumbs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}#f-thumbs:empty{display:none}#f-thumbs li{display:grid;gap:4px}#f-thumbs img{width:100%;height:96px;object-fit:cover;border-radius:8px;display:block}#f-thumbs button{font-size:14px;padding:0 6px}
+#form textarea.rad{min-height:44px;height:44px;resize:none;overflow:hidden;white-space:nowrap}
 </style>
 <aside id="side">
  <div id="top"><header><h1>Leonida-kartan</h1><button id="install" hidden>Installera</button><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
@@ -59,7 +63,7 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
    <label>Kategori<select id="f-cat"></select></label>
    <label>Info<textarea id="f-info" maxlength="4000" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
    <label>Kod (om det finns någon)<textarea class="rad" id="f-kod" rows="1" maxlength="40" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
-   <label id="f-picwrap">Bild<input id="f-pic" type="file" accept="image/*"></label>
+   <div id="f-picwrap"><b>Bilder</b><ul id="f-thumbs"></ul><label id="drop"><input id="f-pic" type="file" accept="image/*" multiple><span class="mus"><u>Välj bild</u>, dra hit den eller klistra in med Ctrl+V</span><span class="pek"><u>Välj bild</u></span></label></div>
    <div class="acts"><button class="main" id="f-save">Spara nål</button><button type="button" id="f-cancel">Avbryt</button></div></form></div>
 </aside>
 <style>
@@ -179,16 +183,31 @@ function setMode(m,text){mode=m;$('hint').hidden=!m;$('hinttext').textContent=te
 function startAdd(){if(!db)return toast('Nålarna är inte laddade än. Vänta lite.');show();$('side').classList.remove('open');setToggle();setMode('add','Klicka på platsen där nålen ska stå')}
 let ghost=null;
 function newAt(l){const x=Math.round(l.lng),y=Math.round(-l.lat);if(x<0||y<0||x>W||y>H)return;setMode(null);edit({x,y})}
-function edit(p,vals){draft={id:p.id||null,x:p.x,y:p.y};const v=vals||p;$('ft').textContent=p.id?'Ändra nål':'Ny nål';$('f-rubrik').value=v.title||'';$('f-cat').value=v.cat||'loot';$('f-info').value=v.info||'';$('f-kod').value=v.code||'';$('f-pic').value='';$('f-picwrap').hidden=!assets;
+function edit(p,vals){draft={id:p.id||null,x:p.x,y:p.y};const v=vals||p;$('ft').textContent=p.id?'Ändra nål':'Ny nål';$('f-rubrik').value=v.title||'';$('f-cat').value=v.cat||'loot';$('f-info').value=v.info||'';$('f-kod').value=v.code||'';$('f-pic').value='';$('f-picwrap').hidden=!assets;tomBilder();bilder=((p.id&&pins.get(p.id)?.images)||[]).map(id=>({id}));ritaBilder();
  ghost?.remove();if(!p.id)ghost=L.marker(ll(p.x,p.y),{icon:icon({cat:'plats'}),interactive:false}).addTo(map);
  show('form');if(!p.id)fly(p);if(innerWidth>760)$('f-rubrik').focus()}
-function endForm(){const id=draft?.id;draft=null;ghost?.remove();ghost=null;if(id&&pins.has(id)){cardKey='';open(id)}else show()}
-async function shrink(f){const b=await createImageBitmap(f),s=Math.min(1,1600/Math.max(b.width,b.height)),c=el('canvas',{width:Math.round(b.width*s),height:Math.round(b.height*s)});c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
+function endForm(){const id=draft?.id;draft=null;tomBilder();ghost?.remove();ghost=null;if(id&&pins.has(id)){cardKey='';open(id)}else show()}
+// Bilder i formuläret: {id} är redan sparad, {blob,url} är ny och laddas upp när nålen sparas.
+let bilder=[];
+function tomBilder(){bilder.forEach(b=>b.url&&URL.revokeObjectURL(b.url));bilder=[];$('f-thumbs').replaceChildren()}
+function ritaBilder(){$('f-thumbs').replaceChildren(...bilder.map((b,i)=>{const x=el('button',{type:'button',textContent:'Ta bort'});x.setAttribute('aria-label',`Ta bort bild ${i+1}`);x.onclick=()=>{if($('f-save').disabled)return;b.url&&URL.revokeObjectURL(b.url);bilder=bilder.filter(y=>y!==b);ritaBilder()};return el('li',{},el('img',{src:b.url||src(b.id),alt:`Bild ${i+1}`}),x)}))}
+async function laggTill(filer){if(!draft||!assets||$('f-save').disabled)return;const d=draft;let fel=false;
+ for(const f of filer){if(!f.type.startsWith('image/')){fel=true;continue}try{const blob=await shrink(f);if(draft!==d)return;bilder.push({blob,url:URL.createObjectURL(blob)})}catch(e){console.error(e);fel=true}}
+ ritaBilder();$('drop').scrollIntoView({block:'nearest'});if(fel)toast('Filen gick inte att läsa som bild.')}
+$('f-pic').onchange=async()=>{const f=[...$('f-pic').files];$('f-pic').value='';await laggTill(f)};
+document.addEventListener('paste',e=>{if(!draft)return;const c=e.clipboardData,f=[...c?.files||[]].filter(x=>x.type.startsWith('image/'));if(!f.length||e.target.matches?.('textarea,input')&&c.getData('text/plain'))return;e.preventDefault();laggTill(f)});
+// Släpp fungerar överallt på sidan när formuläret är öppet. Annars skulle webbläsaren öppna bilden i stället.
+const harFil=e=>[...e.dataTransfer?.types||[]].some(t=>t=='Files'||t=='text/uri-list');
+addEventListener('dragover',e=>{if(!harFil(e))return;e.preventDefault();e.dataTransfer.dropEffect=draft&&assets?'copy':'none';$('side').classList.toggle('dra',!!draft)});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)$('side').classList.remove('dra')});
+addEventListener('drop',e=>{if(!harFil(e))return;e.preventDefault();$('side').classList.remove('dra');if(!draft)return;const f=[...e.dataTransfer.files];f.length?laggTill(f):toast('Den bilden går inte att dra hit. Kopiera den och klistra in med Ctrl+V.')});
+async function shrink(f){const b=await createImageBitmap(f),s=Math.min(1,1600/Math.max(b.width,b.height)),c=el('canvas',{width:Math.round(b.width*s),height:Math.round(b.height*s)});const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(b,0,0,c.width,c.height);return new Promise((r,n)=>c.toBlob(x=>x?r(x):n(Error('toBlob')),'image/jpeg',.85))}
 $('form').onsubmit=async e=>{e.preventDefault();if(!db||!draft)return;const d=draft,t=$('f-rubrik').value.trim();if(!t)return;$('f-save').disabled=true;$('f-save').textContent='Sparar…';
- try{const o={title:t,cat:$('f-cat').value,info:$('f-info').value.trim(),code:$('f-kod').value.trim()},f=$('f-pic').files[0];
-  if(f&&assets){const a=await assets.upload(await shrink(f));o.images=[...(d.id?pins.get(d.id)?.images||[]:[]),a.id]}
+ try{const o={title:t,cat:$('f-cat').value,info:$('f-info').value.trim(),code:$('f-kod').value.trim()},fore=(d.id&&pins.get(d.id)?.images)||[];
+  if(assets){for(const b of bilder)if(!b.id)b.id=(await assets.upload(b.blob)).id;o.images=bilder.map(b=>b.id)}
   if(d.id)await ref(d.id).update(o);
   else{const n=new Date,z=v=>String(v).padStart(2,'0'),id='egen-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),doc={images:[],...o,x:d.x,y:d.y,done:false,date:`${n.getFullYear()}-${z(n.getMonth()+1)}-${z(n.getDate())}`};await ref(id).set(doc);pins.set(id,{...doc,id});d.id=id}
+  if(o.images)fore.filter(i=>!o.images.includes(i)&&!i.endsWith('.jpg')).forEach(i=>assets.delete(i).catch(()=>{}));
   endForm();toast('Nålen är sparad')}catch(x){fail(x)}
  $('f-save').disabled=false;$('f-save').textContent='Spara nål'};
 $('f-cancel').onclick=endForm;
