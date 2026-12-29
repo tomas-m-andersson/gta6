@@ -56,7 +56,8 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
  <div id="top"><header><h1>Leonida-kartan</h1><button id="install" hidden>Installera</button><button id="toggle" aria-expanded="false" aria-controls="body">Visa lista</button></header>
   <input id="q" type="search" placeholder="Sök bland nålarna" aria-label="Sök bland nålarna">
   <div id="cats" role="group" aria-label="Visa kategorier"></div>
-  <div class="row"><span id="count">Hämtar nålar</span><label><input id="hide" type="checkbox">Dölj besökta</label></div></div>
+  <div class="row"><span id="count">Hämtar nålar</span><label><input id="hide" type="checkbox">Dölj besökta</label></div>
+  <div class="row"><span id="syncstat">Hämtar</span><button id="syncbtn" type="button">Synka</button></div></div>
  <div id="body"><p id="msg">Hämtar dina nålar…</p><ul id="list"></ul><section id="card" hidden></section>
   <form id="form" hidden autocomplete="off" data-form-type="other"><h2 id="ft">Ny nål</h2>
    <label>Rubrik<textarea class="rad" id="f-rubrik" rows="1" required maxlength="120" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-np-ignore="true" data-form-type="other"></textarea></label>
@@ -87,36 +88,194 @@ input,textarea,select{width:100%;min-height:44px;background:var(--field);border:
 <div id="toast" role="status" hidden></div><dialog id="big"><button id="bigx">Stäng</button><img alt="Skärmbild i full storlek"></dialog>
 <script src="lib/leaflet.js"></script>
 <script>
-// Nålarna i pins.json läses in första gången. Egna ändringar sparas i webbläsaren (IndexedDB).
-// Nya nålar som läggs till i pins.json senare dyker upp automatiskt, utan att röra egna ändringar.
+const DB_NAMN = 'leonida-kartan-webb';
+// Nålarna sparas först i webbläsaren (IndexedDB) och synkas sedan med nalar.json i GitHub-repot.
+// Varje nål har en tidsstämpel (ts). Vid synkning vinner den senaste ändringen, nål för nål.
+// pins.json är grunduppsättningen och ändras aldrig av sidan.
 (() => {
-  let data = null, lyssna = null;
+  const REPO = 'tomas-m-andersson/gta6', GREN = 'main', FIL = 'nalar.json';
+  const API = `https://api.github.com/repos/${REPO}/contents/`, RAW = `https://raw.githubusercontent.com/${REPO}/${GREN}/`;
+  let nalar = null, borta = null, lyssna = null, kanSynka = false, pagar = null, igen = false, timer = 0, token = '';
+  try { token = localStorage.getItem('leonida-token') || ''; } catch {}
+  const ersatt = new Map(); // inbäddad bild -> filnamn i repot
   const klar = q => new Promise((ok, nej) => { q.onsuccess = () => ok(q.result); q.onerror = () => nej(q.error); });
+  const lika = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(n => [n, v[n]])) : v);
+
+  // ---------- Lagring i webbläsaren ----------
   const oppna = new Promise((ok, nej) => {
-    const q = indexedDB.open('leonida-kartan-webb', 1);
-    q.onupgradeneeded = () => { q.result.createObjectStore('pins'); q.result.createObjectStore('kanda'); };
-    q.onsuccess = () => ok(q.result); q.onerror = () => nej(q.error);
+    const q = indexedDB.open(DB_NAMN, 2);
+    q.onupgradeneeded = e => {
+      const d = q.result, t = q.transaction, finns = n => d.objectStoreNames.contains(n);
+      if (!finns('pins')) d.createObjectStore('pins');
+      if (!finns('kanda')) { const k = d.createObjectStore('kanda'); if (e.oldVersion === 1 && typeof START === 'object') for (const id in START) k.put(1, id); }
+      d.createObjectStore('borta'); d.createObjectStore('meta');
+      if (e.oldVersion === 1) t.objectStore('meta').put(1, 'gammal');
+    };
+    q.onblocked = () => { const m = document.getElementById('msg'); m.hidden = false; m.textContent = 'Stäng andra flikar och appfönster med Leonida-kartan, så laddas nålarna.'; };
+    q.onsuccess = () => { q.result.onversionchange = () => q.result.close(); ok(q.result); };
+    q.onerror = () => nej(q.error);
   });
+  const skriv = async f => {
+    const t = (await oppna).transaction(['pins', 'kanda', 'borta', 'meta'], 'readwrite');
+    const slut = new Promise((ok, nej) => { t.oncomplete = ok; t.onerror = t.onabort = () => nej(t.error); });
+    f(n => t.objectStore(n)); await slut;
+  };
   const las = async () => {
-    const d = await oppna;
-    let start = {};
-    try { const svar = await fetch('pins.json', { cache: 'no-cache' }); if (svar.ok) start = await svar.json(); } catch (e) { console.error(e); }
-    const t = d.transaction(['pins', 'kanda'], 'readwrite'), p = t.objectStore('pins'), k = t.objectStore('kanda');
-    const kanda = new Set(await klar(k.getAllKeys()));
-    for (const id in start) if (!kanda.has(id)) { p.put(start[id], id); k.put(1, id); }
-    const [ids, varden] = await Promise.all([klar(p.getAllKeys()), klar(p.getAll())]);
-    if (!ids.length && !Object.keys(start).length && !kanda.size) throw new Error('pins.json kunde inte hämtas');
-    return new Map(ids.map((id, i) => [id, varden[i]]));
+    let start = null;
+    if (typeof START === 'object') start = START;
+    else try { const s = await fetch('pins.json', { cache: 'no-cache' }); if (s.ok) start = await s.json(); } catch (e) { console.error(e); }
+    const t = (await oppna).transaction(['pins', 'kanda', 'borta', 'meta']);
+    const alla = async n => { const o = t.objectStore(n), [k, v] = await Promise.all([klar(o.getAllKeys()), klar(o.getAll())]); return new Map(k.map((id, i) => [id, v[i]])); };
+    const [p, k, b, m] = await Promise.all(['pins', 'kanda', 'borta', 'meta'].map(alla));
+    if (!start && !p.size && !k.size) throw new Error('pins.json kunde inte hämtas');
+    if (start) {
+      // Engångssteg för det som sparades innan synkningen fanns: märk egna ändringar och borttagningar.
+      if (m.has('gammal')) {
+        for (const [id, x] of p) if (!x.ts && !(id in start && lika(x) === lika(start[id]))) p.set(id, { ...x, ts: 1 });
+        for (const id of k.keys()) if (!p.has(id) && !b.has(id)) b.set(id, 1);
+      }
+      const nya = Object.keys(start).filter(id => !k.has(id));
+      for (const id of nya) if (!p.has(id) && !b.has(id)) p.set(id, start[id]);
+      await skriv(o => { for (const [id, x] of p) o('pins').put(x, id); for (const [id, ts] of b) o('borta').put(ts, id); for (const id of nya) o('kanda').put(1, id); o('meta').delete('gammal'); });
+    }
+    kanSynka = !!start; nalar = p; borta = b;
   };
-  const visa = () => lyssna({ metadata: { fromCache: false }, docs: [...data].map(([id, x]) => ({ id, data: () => x })) });
-  const spara = async (id, x) => {
-    const d = await oppna, o = d.transaction('pins', 'readwrite').objectStore('pins');
-    await klar(x ? o.put(x, id) : o.delete(id));
-    x ? data.set(id, x) : data.delete(id); visa();
+  const visa = () => lyssna?.({ metadata: { fromCache: false }, docs: [...nalar].map(([id, x]) => ({ id, data: () => x })) });
+  const byt = x => x.images ? { ...x, images: x.images.map(i => ersatt.get(i) || i) } : x;
+  const andra = async (id, x) => {
+    const ts = Math.max(Date.now(), (nalar.get(id)?.ts || 0) + 1, (borta.get(id) || 0) + 1);
+    if (x) x = { ...byt(x), ts };
+    await skriv(o => { if (x) { o('pins').put(x, id); o('borta').delete(id); } else { o('pins').delete(id); o('borta').put(ts, id); } });
+    if (x) { nalar.set(id, x); borta.delete(id); } else { nalar.delete(id); borta.set(id, ts); }
+    visa(); if (token) { status('Sparar till GitHub'); clearTimeout(timer); timer = setTimeout(synka, 2000); }
   };
+
+  // ---------- GitHub ----------
+  const fel = (kod, text) => Object.assign(new Error(text), { kod });
+  const anrop = async (vag, t, val = {}) => {
+    let s;
+    try { s = await fetch(API + vag + (val.method ? '' : `?ref=${GREN}`), { cache: 'no-store', ...val, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + t, ...val.headers } }); }
+    catch { throw fel('nat', 'Ingen kontakt med GitHub.'); }
+    if (s.status === 401) throw fel(401, 'GitHub godkänner inte token. Kontrollera att hela är inklistrad och att den inte har gått ut.');
+    if (s.status === 403 || s.status === 429 || (s.status === 404 && val.method)) throw fel(403, 'Token får inte skriva till repot gta6. Den behöver behörigheten Contents: Read and write.');
+    return s;
+  };
+  const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+  const tolka = text => {
+    const j = JSON.parse(text);
+    if (!j || typeof j.nalar !== 'object' || typeof j.borttagna !== 'object') throw fel('fil', 'nalar.json på GitHub går inte att läsa. Inget har ändrats.');
+    return { nalar: new Map(Object.entries(j.nalar)), borta: new Map(Object.entries(j.borttagna)) };
+  };
+  const hamta = async t => {
+    if (!t) { // utan token: bara läsa
+      let s; try { s = await fetch(RAW + FIL, { cache: 'no-store' }); } catch { throw fel('nat', 'Ingen kontakt med GitHub.'); }
+      return s.ok ? tolka(await s.text()) : null;
+    }
+    const s = await anrop(FIL, t);
+    if (s.status === 404) return null;
+    if (!s.ok) throw fel(s.status, `GitHub svarade med fel ${s.status}.`);
+    const d = await s.json();
+    if (d.encoding !== 'base64') return { ...tolka(await (await anrop(FIL, t, { headers: { Accept: 'application/vnd.github.raw+json' } })).text()), sha: d.sha };
+    return { ...tolka(new TextDecoder().decode(Uint8Array.from(atob(d.content.replace(/\s/g, '')), c => c.charCodeAt(0)))), sha: d.sha };
+  };
+  const slaIhop = fjarr => {
+    const n = new Map(), b = new Map();
+    const ts = (s, id) => s.nalar.has(id) ? s.nalar.get(id).ts || 0 : s.borta.has(id) ? s.borta.get(id) : -1;
+    const har = { nalar, borta };
+    for (const id of new Set([...nalar.keys(), ...borta.keys(), ...fjarr.nalar.keys(), ...fjarr.borta.keys()])) {
+      const s = ts(har, id) > ts(fjarr, id) ? har : fjarr;
+      s.nalar.has(id) ? n.set(id, s.nalar.get(id)) : b.set(id, s.borta.get(id));
+    }
+    return { nalar: n, borta: b };
+  };
+  const somFil = s => {
+    const sort = m => [...m].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n');
+    const n = sort(s.nalar), b = sort(s.borta);
+    return `{\n  "nalar": {${n && `\n${n}\n  `}},\n  "borttagna": {${b && `\n${b}\n  `}}\n}\n`;
+  };
+  const samma = (a, b) => lika(Object.fromEntries(a.nalar)) === lika(Object.fromEntries(b.nalar)) && lika(Object.fromEntries(a.borta)) === lika(Object.fromEntries(b.borta));
+  const TOM = () => ({ nalar: new Map(), borta: new Map() });
+  const taEmot = async fjarr => {
+    const ny = slaIhop(fjarr);
+    if (samma(ny, { nalar, borta })) return;
+    await skriv(o => { o('pins').clear(); o('borta').clear(); for (const [id, x] of ny.nalar) { o('pins').put(x, id); o('kanda').put(1, id); } for (const [id, ts] of ny.borta) { o('borta').put(ts, id); o('kanda').put(1, id); } });
+    nalar = ny.nalar; borta = ny.borta; visa();
+  };
+  const inbaddade = () => [...new Set([...nalar.values()].flatMap(x => x.images || []).filter(i => i.startsWith('data:image/')))];
+  const laddaUppBilder = async t => {
+    const alla = inbaddade(); let nr = 0;
+    for (const bild of alla) {
+      status(`Laddar upp bild ${++nr} av ${alla.length}`);
+      const data = bild.slice(bild.indexOf(',') + 1), bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+      const summa = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      const namn = 'bilder/' + [...summa.slice(0, 10)].map(v => v.toString(16).padStart(2, '0')).join('') + '.jpg';
+      for (let f = 0; ; f++) {
+        const s = await anrop(namn, t, { method: 'PUT', body: JSON.stringify({ message: 'Lägg till bild från kartan', content: data, branch: GREN }) });
+        if (s.ok || s.status === 422) break; // 422: bilden finns redan
+        if (s.status !== 409 || f > 3) throw fel(s.status, `Bilden gick inte att ladda upp (fel ${s.status}).`);
+        await new Promise(r => setTimeout(r, 800 * (f + 1)));
+      }
+      ersatt.set(bild, namn);
+      const berorda = [...nalar].filter(([, x]) => x.images?.includes(bild)).map(([id, x]) => [id, byt(x)]);
+      await skriv(o => berorda.forEach(([id, x]) => o('pins').put(x, id)));
+      berorda.forEach(([id, x]) => nalar.set(id, x)); visa();
+    }
+  };
+  const korSynk = async t => {
+    for (let f = 0; ; f++) {
+      const fjarr = await hamta(t);
+      if (fjarr) await taEmot(fjarr);
+      if (!t) return;
+      await laddaUppBilder(t);
+      const mitt = { nalar: new Map(nalar), borta: new Map(borta) };
+      if (fjarr && samma(mitt, fjarr)) return;
+      const s = await anrop(FIL, t, { method: 'PUT', body: JSON.stringify({ message: 'Synka nålar från kartan', content: b64(new TextEncoder().encode(somFil(mitt))), branch: GREN, ...(fjarr ? { sha: fjarr.sha } : {}) }) });
+      if (s.ok) return;
+      if (![409, 422].includes(s.status) || f > 4) throw fel(s.status, `Det gick inte att spara till GitHub (fel ${s.status}).`);
+      await new Promise(r => setTimeout(r, 800 * (f + 1))); // någon annan enhet hann före: hämta och försök igen
+    }
+  };
+  let sagt = '', meddela = () => {};
+  const status = (text, ar = '') => { sagt = text; meddela(text, ar); };
+  const klocka = () => new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+  async function synka() {
+    clearTimeout(timer);
+    if (!kanSynka) return;
+    if (pagar) { igen = true; return pagar; }
+    pagar = (async () => {
+      do {
+        igen = false;
+        try { await korSynk(token); status(token ? 'Synkad ' + klocka() : 'Ändringar sparas bara på den här enheten', token ? 'ok' : ''); }
+        catch (e) { console.error(e); if (token) status(e.kod === 'nat' ? 'Utan nät. Sparas här och synkas senare' : e.message || 'Synkningen misslyckades', 'fel'); else status('Ändringar sparas bara på den här enheten'); }
+      } while (igen);
+    })();
+    try { await pagar; } finally { pagar = null; }
+  }
+  window.synk = {
+    get ansluten() { return !!token; },
+    lyssna(f) { meddela = f; f(sagt || 'Hämtar', ''); },
+    synka,
+    async prova(t) { // läser bara, ändrar ingenting
+      if (!kanSynka) throw fel('nat', 'Kartan är inte färdigladdad. Ladda om sidan och försök igen.');
+      const fjarr = await hamta(t), ny = slaIhop(fjarr || TOM());
+      return { har: nalar.size, egna: [...nalar.values()].filter(x => x.ts).length, borttagna: borta.size, bilder: inbaddade().length, fjarr: fjarr ? fjarr.nalar.size : null, efter: ny.nalar.size };
+    },
+    async anslut(t) {
+      if (pagar) await pagar;
+      pagar = korSynk(t); try { await pagar; } finally { pagar = null; }
+      token = t; try { localStorage.setItem('leonida-token', t); } catch {}
+      status('Synkad ' + klocka(), 'ok');
+    },
+    kopplaFran() { token = ''; try { localStorage.removeItem('leonida-token'); } catch {} status('Ändringar sparas bara på den här enheten'); },
+    kopia: () => somFil({ nalar, borta })
+  };
+  addEventListener('online', () => synka());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synka(); });
+  setInterval(() => { if (token && document.visibilityState === 'visible') synka(); }, 60000);
+
   const db = {
-    doc: p => { const id = p.slice(5); return { set: x => spara(id, x), update: x => spara(id, { ...data.get(id), ...x }), delete: () => spara(id, null) }; },
-    collection: () => ({ onSnapshot: (f, fel) => { lyssna = f; las().then(m => { data = m; visa(); }).catch(fel); } })
+    doc: p => { const id = p.slice(5); return { set: x => andra(id, x), update: async x => { if (!nalar.has(id)) throw new Error('Nålen är borttagen'); return andra(id, { ...nalar.get(id), ...x }); }, delete: () => andra(id, null) }; },
+    collection: () => ({ onSnapshot: (f, nej) => { lyssna = f; las().then(() => { visa(); synka(); }).catch(nej); } })
   };
   const assets = {
     upload: b => new Promise((ok, nej) => { const l = new FileReader(); l.onload = () => ok({ id: l.result }); l.onerror = () => nej(l.error); l.readAsDataURL(b); }),
@@ -163,7 +322,7 @@ function show(view='list'){ // list | card | form
 const setToggle=()=>{const o=$('side').classList.contains('open');$('toggle').textContent=o?'Dölj lista':'Visa lista';$('toggle').setAttribute('aria-expanded',o)};
 function fly(p,zoom){const z=zoom?Math.max(map.getZoom(),.5):map.getZoom(),s=map.getSize(),dy=innerWidth<=760?s.y*.33:0;map.setView(map.unproject(map.project(ll(p.x,p.y),z).add([0,dy]),z),z,{animate:false})}
 function open(id,zoom){sel=id;drawCard();show('card');$('body').scrollTop=0;if(zoom||innerWidth<=760)fly(pins.get(id),zoom)}
-const src=i=>/^[\w-]+\.jpg$/.test(i)?'screens/'+i:i.startsWith('data:image/')?i:'';
+const src=i=>/^[\w-]+\.jpg$/.test(i)?'screens/'+i:i.startsWith('data:image/')?i:/^bilder\/[\w-]+\.jpg$/.test(i)?'https://raw.githubusercontent.com/tomas-m-andersson/gta6/main/'+i:'';
 let cardKey='';
 function drawCard(){const p=pins.get(sel);if(!p)return;const k=JSON.stringify(p);if(k==cardKey&&$('card').childElementCount)return;cardKey=k;
  const btn=(t,f,c='')=>{const b=el('button',{type:'button',textContent:t,className:c});b.onclick=f;return b};
@@ -239,7 +398,59 @@ hot?.ready?hot.ready(start):start(hot?.data);
  if(!db){clearTimeout(timer);return bad('Nålarna går inte att hämta i den här webbläsaren.')}
  db.collection('pins').onSnapshot(s=>{clearTimeout(timer);if(!s.docs.length&&s.metadata?.fromCache)return;loaded=true;pins=new Map(s.docs.map(d=>[d.id,{...d.data(),id:d.id}]).filter(([,p])=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&typeof p.title=='string'));draw();restore()},e=>{clearTimeout(timer);console.error(e);bad('Nålarna gick inte att hämta. Ladda om sidan.')});
 })();
-}</script><script>
+}</script>
+<style>
+#syncbtn{min-height:36px;font-size:14px;flex:none}#syncstat[data-ar=fel]{color:var(--act);font-weight:600}
+#sd{border:0;border-radius:14px;padding:22px;width:min(480px,calc(100vw - 28px));max-height:calc(100dvh - 40px);overflow:auto;background:var(--bg);color:var(--ink)}#sd::backdrop{background:#100b26b0}
+#sd h2{font-size:29px;margin-bottom:10px}#sd p{margin:0 0 12px}#sd label{display:grid;gap:4px;font-weight:600;font-size:15px;margin-bottom:12px}#sd input{font-weight:400}#sd ul{margin:0 0 12px;padding-left:20px}
+#sderr{color:var(--act);font-weight:600}
+</style>
+<dialog id="sd" aria-labelledby="sdh"><h2 id="sdh">Synka mellan enheter</h2>
+<form id="sd1"><p>Klistra in din GitHub-token för repot gta6. Då sparas nålarna i repot och blir likadana på alla enheter där du ansluter.</p><p>Börja på den enhet som har dina nålar. Inget laddas upp förrän du har godkänt det i nästa steg.</p>
+<label>GitHub-token<input id="sdtoken" type="password" autocomplete="off" spellcheck="false" required placeholder="github_pat_…"></label><div class="acts"><button class="main" id="sdnext">Fortsätt</button><button type="button" data-stang>Avbryt</button></div></form>
+<div id="sd2" hidden><p>Kontrollera innan något sparas på GitHub:</p><ul id="sdlist"></ul><p>Repot är publikt. Alla som hittar dit kan se nålarna och bilderna. Ta gärna en säkerhetskopia först.</p>
+<div class="acts"><button class="main" id="sdgo">Spara till GitHub</button><button type="button" class="sdkopia">Ladda ner säkerhetskopia</button><button type="button" data-stang>Avbryt</button></div></div>
+<div id="sd3" hidden><p>Den här enheten är ansluten. Ändringar sparas till GitHub efter ett par sekunder, och ändringar från andra enheter hämtas varje minut.</p><p id="sdstat"></p>
+<div class="acts"><button class="main" id="sdnow">Synka nu</button><button type="button" class="sdkopia">Ladda ner säkerhetskopia</button><button type="button" id="sdoff">Koppla från</button><button type="button" data-stang>Stäng</button></div></div>
+<p id="sderr" role="alert" hidden></p></dialog>
+<script>
+// Synkrutan
+(() => {
+  const $ = i => document.getElementById(i), s = window.synk; let t = '';
+  const steg = n => { for (const i of [1, 2, 3]) $('sd' + i).hidden = i !== n; $('sderr').hidden = true; };
+  const fel = e => { console.error(e); $('sderr').textContent = e.message || 'Något gick fel. Försök igen.'; $('sderr').hidden = false; };
+  s.lyssna((text, ar) => { $('syncstat').textContent = $('sdstat').textContent = text; $('syncstat').dataset.ar = ar; });
+  $('syncbtn').onclick = () => { steg(s.ansluten ? 3 : 1); $('sd').showModal(); };
+  const stang = () => { if (!$('sdgo').disabled) { $('sdtoken').value = t = ''; $('sd').close(); } };
+  document.querySelectorAll('[data-stang]').forEach(b => b.onclick = stang);
+  $('sd').addEventListener('cancel', e => { e.preventDefault(); stang(); });
+  $('sd').addEventListener('keydown', e => e.stopPropagation());
+  $('sd1').onsubmit = async e => {
+    e.preventDefault(); t = $('sdtoken').value.trim(); if (!t) return;
+    $('sdnext').disabled = true; $('sdnext').textContent = 'Kontrollerar…'; $('sderr').hidden = true;
+    try {
+      const i = await s.prova(t);
+      const rader = [`Den här enheten har ${i.har} nålar. Egna eller ändrade: ${i.egna}.`, `Egna bilder som laddas upp: ${i.bilder}.`];
+      if (i.borttagna) rader.push(`Borttagna nålar som försvinner även på andra enheter: ${i.borttagna}.`);
+      rader.push(i.fjarr === null ? 'På GitHub finns inga synkade nålar än. En ny fil, nalar.json, skapas.' : `På GitHub finns redan ${i.fjarr} nålar. De slås ihop med nålarna här, och den senaste ändringen av varje nål gäller.`, `Efteråt har du ${i.efter} nålar på alla anslutna enheter.`);
+      $('sdlist').replaceChildren(...rader.map(r => Object.assign(document.createElement('li'), { textContent: r }))); steg(2);
+    } catch (x) { fel(x); }
+    $('sdnext').disabled = false; $('sdnext').textContent = 'Fortsätt';
+  };
+  $('sdgo').onclick = async () => {
+    $('sdgo').disabled = true; $('sdgo').textContent = 'Sparar…'; $('sderr').hidden = true;
+    try { await s.anslut(t); $('sdtoken').value = t = ''; steg(3); } catch (x) { fel(x); }
+    $('sdgo').disabled = false; $('sdgo').textContent = 'Spara till GitHub';
+  };
+  $('sdnow').onclick = () => s.synka();
+  $('sdoff').onclick = () => { s.kopplaFran(); steg(1); };
+  document.querySelectorAll('.sdkopia').forEach(b => b.onclick = () => {
+    const d = new Date(), z = v => String(v).padStart(2, '0'), u = URL.createObjectURL(new Blob([s.kopia()], { type: 'application/json' }));
+    Object.assign(document.createElement('a'), { href: u, download: `leonida-kopia-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.json` }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000);
+  });
+})();
+</script>
+<script>
 // Installera som app: knappen visas bara när webbläsaren erbjuder installation.
 (() => {
   const knapp = document.getElementById('install'); let fraga = null;

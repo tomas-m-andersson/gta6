@@ -14,6 +14,11 @@ self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET') return;
   const typsnitt = /^fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
+  // Egna bilder i repot: spara en kopia så att de syns utan nät.
+  if (u.hostname === 'raw.githubusercontent.com' && u.pathname.includes('/gta6/main/bilder/')) {
+    e.respondWith(caches.match(u.href).then(s => s || fetch(new Request(u.href, { mode: 'cors', credentials: 'omit' })).then(svar => { if (svar.ok) { const k = svar.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(u.href, k))); } return svar; })));
+    return;
+  }
   if (u.origin !== location.origin && !typsnitt) return;
   const spara = svar => { if (svar.ok) { const k = svar.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(r, k))); } return svar; };
   // Sidan och nålarna: hämta alltid det senaste, använd sparad kopia utan nät.
